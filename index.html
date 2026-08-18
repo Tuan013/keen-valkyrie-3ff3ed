@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Đối chiếu danh sách theo ngày (nhiều ô dán danh sách)</title>
+<style>
+  :root { --gap: 12px; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 24px; line-height: 1.45; }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  h3 { margin: 0 0 8px; font-size: 16px; }
+  .grid { display: grid; gap: var(--gap); }
+  .grid-2 { grid-template-columns: 1fr 1fr; }
+  .grid-3 { grid-template-columns: repeat(3, 1fr); }
+  .card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; background: #fff; }
+  textarea { width: 100%; min-height: 120px; resize: vertical; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  select, button, input[type="checkbox"] { padding: 10px 12px; border-radius: 8px; border: 1px solid #cbd5e1; background: #f8fafc; cursor: pointer; }
+  input[type="checkbox"] { width: auto; padding: 0; border: none; background: transparent; cursor: pointer; }
+  button.primary { background: #10b981; color: #fff; border-color: #10b981; }
+  button.secondary { background: #eef2ff; border-color: #c7d2fe; }
+  button:disabled { opacity: .6; cursor: not-allowed; }
+  .muted { color: #64748b; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border-bottom: 1px solid #eee; padding: 8px 6px; text-align: left; }
+  th { background: #fafafa; position: sticky; top: 0; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #eef2ff; color: #3730a3; }
+  .warn { background: #fff7ed; border-color: #fdba74; }
+  .warn h3 { color: #9a3412; }
+  .dupe-list { margin: 6px 0 0; padding-left: 18px; }
+  .dupe-list li { margin: 2px 0; }
+  @media (max-width: 1100px) { .grid-2,.grid-3 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+  <h1>Đối chiếu danh sách theo ngày</h1>
+  <p class="muted">
+    Phần 1 gồm các cột <b>Họ và tên, Thứ 2, Thứ 3, Thứ 4, Thứ 5, Thứ 6</b>. So sánh <b>không phân biệt hoa/thường &amp; dấu</b>, tự gộp khoảng trắng.
+    Hệ thống tự tách <b>Tên</b> và <b>Lớp</b> nếu lớp nằm cuối (vd: “10B1”).
+  </p>
+
+  <div class="grid grid-2">
+    <div class="card">
+      <h3>Phần 1 — Danh sách mẫu (bảng)</h3>
+      <textarea id="sample" placeholder="Ví dụ (có header):
+Họ và tên	Thứ 2	Thứ 3	Thứ 4	Thứ 5	Thứ 6
+Nguyễn Ngọc Bảo Anh 10B1	Ngủ nam 1	Tự học 1	Âm nhạc	Thư viện	Xem phim
+Trần Thị B 9A2	Mỹ thuật	Ngủ nữ 3	Tự học 2	Cờ vua	HĐHS"></textarea>
+      <div class="muted">Có thể dán từ Excel (tab) hoặc dùng dấu phẩy/chấm phẩy.</div>
+    </div>
+
+    <div class="card">
+      <h3>Phần 2 — Số Thứ</h3>
+      <div class="controls" style="margin-top:6px;">
+        <label>Chọn Thứ:
+          <select id="thuSelect">
+            <option value="2">Thứ 2</option>
+            <option value="3">Thứ 3</option>
+            <option value="4">Thứ 4</option>
+            <option value="5">Thứ 5</option>
+            <option value="6">Thứ 6</option>
+          </select>
+        </label>
+        <button class="primary" id="compareBtn">So sánh</button>
+        <button class="secondary" id="exportBtn" disabled>Xuất Excel</button>
+
+        <!-- Bộ lọc nhanh -->
+        <label style="margin-left:auto; display:flex; align-items:center; gap:6px;">
+          <input type="checkbox" id="filterIssues" />
+          <span class="muted">Chỉ hiện: Thay đổi/Vắng mặt</span>
+        </label>
+      </div>
+      <div class="muted" style="margin-top:6px;">Chỉ cột tương ứng với Thứ đã chọn sẽ được đem ra đối chiếu.</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:12px;">
+    <h3>Phần 3 — Dán từng danh sách theo khu vực (mỗi tên một dòng)</h3>
+    <div class="grid grid-3" id="listsContainer"></div>
+    <div class="muted" style="margin-top:6px;">Ô nào để trống sẽ được bỏ qua khi đối chiếu.</div>
+  </div>
+
+  <!-- Cảnh báo trùng tên -->
+  <div id="dupePanel" class="card warn" style="display:none; margin-top:12px;">
+    <h3>Cảnh báo trùng tên giữa các khu vực</h3>
+    <div class="muted" id="dupeSummary"></div>
+    <ul class="dupe-list" id="dupeBody"></ul>
+  </div>
+
+  <!-- Tổng hợp Thay đổi/Vắng mặt + Xuất Excel -->
+  <div id="issuePanel" class="card" style="display:none; margin-top:12px;">
+    <h3>Tổng hợp Thay đổi / Vắng mặt</h3>
+    <div class="controls" style="margin-bottom:8px; gap:12px;">
+      <span class="badge">Thay đổi: <span id="chgCount">0</span></span>
+      <button id="copyChg" class="secondary">Copy danh sách Thay đổi</button>
+      <button id="exportChg" class="secondary">Xuất Excel Thay đổi</button>
+
+      <span class="badge">Vắng mặt: <span id="absCount">0</span></span>
+      <button id="copyAbs" class="secondary">Copy danh sách Vắng mặt</button>
+      <button id="exportAbs" class="secondary">Xuất Excel Vắng mặt</button>
+
+      <!-- Nút gộp 2 sheet trong 1 file -->
+      <button id="exportIssues2Sheets" class="primary">Xuất Excel (2 sheet)</button>
+    </div>
+    <div class="grid grid-2">
+      <div>
+        <h4 style="margin:0 0 6px;">Danh sách Thay đổi</h4>
+        <ol id="chgList" style="margin:0; padding-left:20px;"></ol>
+      </div>
+      <div>
+        <h4 style="margin:0 0 6px;">Danh sách Vắng mặt</h4>
+        <ol id="absList" style="margin:0; padding-left:20px;"></ol>
+      </div>
+    </div>
+  </div>
+
+  <div id="preview" class="card" style="display:none; margin-top:12px;">
+    <h3>Kết quả (xem nhanh)</h3>
+    <div id="counts" style="margin-bottom:8px;"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th><th>Họ và tên</th><th>Lớp</th><th>Có mặt</th><th>Thay đổi</th><th>Vắng mặt</th>
+        </tr>
+      </thead>
+      <tbody id="resultBody"></tbody>
+    </table>
+  </div>
+
+  <!-- SheetJS để xuất Excel -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script>
+  (function() {
+    /* ===== CẤU HÌNH DANH MỤC ===== */
+    const CATEGORY_LABELS = [
+      "Phòng Âm nhạc","HĐHS","Tự học 1","Tự học 2","Cờ vua","Mỹ thuật","Thư viện","Xem phim",
+      "Ngủ nam 1","Ngủ nam 2","Ngủ nam 3","Ngủ nam 4","Ngủ nam 5","Ngủ nam 6","Ngủ nam 7",
+      "Ngủ nữ 1","Ngủ nữ 2","Ngủ nữ 3","Ngủ nữ 4","Ngủ nữ 5","Ngủ nữ 6","Ngủ nữ 7",
+      "Ngủ nữ 8","Ngủ nữ 9",
+      "Vắng có phép","HĐ cùng GV Cam","Detention"
+    ];
+    // Phòng đặc biệt: có tên ở đây => luôn tính "Có mặt"
+    const SPECIAL_PRESENT_ROOMS = [
+      toKey("Vắng có phép"),
+      toKey("HĐ cùng GV Cam"),
+      toKey("Detention")
+    ];
+
+    // Aliases tương thích dữ liệu cũ
+    function removeAcc(str){ return String(str||'').normalize('NFD').replace(/[\u0300-\u036f]/g,''); }
+    function toKey(str) {
+      return removeAcc(String(str || ''))
+        .normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ');
+    }
+    const CATEGORY_ALIASES = new Map([
+      [toKey("Mĩ thuật"), toKey("Mỹ thuật")],
+      [toKey("Mi thuat"), toKey("Mỹ thuật")],
+      [toKey("Phòng HĐHS"), toKey("HĐHS")],
+      [toKey("Phong HDHS"), toKey("HĐHS")],
+      // alias phòng đặc biệt
+      [toKey("Vang co phep"), toKey("Vắng có phép")],
+      [toKey("hd cung gv cam"), toKey("HĐ cùng GV Cam")]
+      // "Detention" giữ nguyên
+    ]);
+    function canonKey(k) { return CATEGORY_ALIASES.get(k) || k; }
+
+    /* ===== Refs ===== */
+    const listsContainer = document.getElementById('listsContainer');
+    const sampleEl = document.getElementById('sample');
+    const thuSelect = document.getElementById('thuSelect');
+    const compareBtn = document.getElementById('compareBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const preview = document.getElementById('preview');
+    const countsEl = document.getElementById('counts');
+    const resultBody = document.getElementById('resultBody');
+    const filterIssuesEl = document.getElementById('filterIssues');
+    const dupePanel = document.getElementById('dupePanel');
+    const dupeBody = document.getElementById('dupeBody');
+    const dupeSummary = document.getElementById('dupeSummary');
+
+    const issuePanel = document.getElementById('issuePanel');
+    const chgCountEl = document.getElementById('chgCount');
+    const absCountEl = document.getElementById('absCount');
+    const chgListEl  = document.getElementById('chgList');
+    const absListEl  = document.getElementById('absList');
+    const copyChgBtn = document.getElementById('copyChg');
+    const copyAbsBtn = document.getElementById('copyAbs');
+    const exportChgBtn = document.getElementById('exportChg');
+    const exportAbsBtn = document.getElementById('exportAbs');
+    const exportIssues2SheetsBtn = document.getElementById('exportIssues2Sheets');
+
+    /* ===== Data holders ===== */
+    let lastRows = [];        // toàn bộ kết quả
+    let lastChangedRows = []; // các hàng “Thay đổi”
+    let lastAbsentRows  = []; // các hàng “Vắng mặt”
+
+    /* ===== Tạo các ô dán danh sách theo danh mục ===== */
+    CATEGORY_LABELS.forEach(label => {
+      const id = toKey(label);
+      const div = document.createElement('div');
+      div.className = 'card';
+      div.innerHTML = `
+        <h4 style="margin:0 0 6px;">${label}</h4>
+        <textarea id="${id}" placeholder="Mỗi tên một dòng (có thể kèm lớp, ví dụ: Nguyen Van A 10B1)"></textarea>
+      `;
+      listsContainer.appendChild(div);
+    });
+
+    /* ===== Tách Tên & Lớp ===== */
+    function parseNameClass(raw) {
+      const txt = String(raw || '').trim().replace(/\s+/g,' ');
+      if (!txt) return { name: '', lop: '' };
+      // Nhận dạng lớp cuối chuỗi: số+chữ(+số) hoặc chữ(+số)
+      const m = txt.match(/^(.*?)(?:\s+([0-9]{1,2}[A-Za-zÀ-ỹĐÂĂÊÔƠƯđâăêôơư]{1,4}\d{0,2}|[A-Za-zÀ-ỹĐÂĂÊÔƠƯđâăêôơư]{1,4}[0-9]{1,2}))$/);
+      if (m) { return { name: m[1].trim(), lop: m[2].trim() }; }
+      return { name: txt, lop: '' };
+    }
+    function normName(str) { return toKey(parseNameClass(str).name); } // so khớp theo Tên
+
+    /* ===== Parse bảng mẫu ===== */
+    function splitLines(raw) { return raw ? raw.split(/[\n,;\t]+/).map(s=>s.trim()).filter(Boolean) : []; }
+    function guessSplitter(line) {
+      if (/\t/.test(line)) return /\t/;
+      if (/,/.test(line) && !/;/.test(line)) return /,/;
+      if (/;/.test(line) && !/,/.test(line)) return /;/;
+      return /[\t,;]+/;
+    }
+    function normalizeHeader(h) {
+      const x = toKey(h);
+      if (x === 'ho va ten' || x === 'ho ten' || x === 'ten') return 'name';
+      if (x === 'thu 2' || x === 'thu2' || x === 't2') return 't2';
+      if (x === 'thu 3' || x === 'thu3' || x === 't3') return 't3';
+      if (x === 'thu 4' || x === 'thu4' || x === 't4') return 't4';
+      if (x === 'thu 5' || x === 'thu5' || x === 't5') return 't5';
+      if (x === 'thu 6' || x === 'thu6' || x === 't6') return 't6';
+      return x;
+    }
+    function parseSample(text) {
+      const lines = text.split(/\r?\n/).filter(l=>l.trim().length>0);
+      if (!lines.length) return { rows: [], headers: {} };
+
+      const splitter = guessSplitter(lines[0]);
+      let headers = lines[0].split(splitter).map(s=>s.trim()).map(normalizeHeader);
+
+      const hasNameHeader = headers.includes('name');
+      const hasAnyT = headers.some(h=>/^t[2-6]$/.test(h));
+      let dataStart = 1;
+      if (!hasNameHeader || !hasAnyT) {
+        const cnt = lines[0].split(splitter).length;
+        headers = ['name','t2','t3','t4','t5','t6'].slice(0, cnt);
+        dataStart = 0;
+      }
+
+      const rows = [];
+      for (let i=dataStart;i<lines.length;i++){
+        const cells = lines[i].split(splitter).map(s=>s.trim());
+        const row = {};
+        headers.forEach((h,idx) => { row[h] = cells[idx] ?? ''; });
+        if ((row['name']||'').trim() !== '') {
+          const { name, lop } = parseNameClass(row['name']);
+          row['_nameOnly'] = name;
+          row['_class'] = lop;
+          rows.push(row);
+        }
+      }
+      return { rows, headers: Object.fromEntries(headers.map((h,i)=>[h,i])) };
+    }
+
+    /* ===== Dữ liệu thực tế theo khu vực ===== */
+    function buildCategorySets() {
+      const catSets = new Map();
+      const nameDisplay = new Map();
+      CATEGORY_LABELS.forEach(label => {
+        const key = toKey(label);
+        const areaEl = document.getElementById(key);
+        const names = splitLines(areaEl.value);
+        if (!names.length) return;
+        const set = new Set();
+        names.forEach(n => {
+          const k = normName(n);
+          set.add(k);
+          if (!nameDisplay.has(k)) nameDisplay.set(k, parseNameClass(n).name);
+        });
+        catSets.set(key, set);
+      });
+      return { catSets, nameDisplay };
+    }
+    function findActualCategories(nameKey, catSets) {
+      const hits = [];
+      for (const [catKey, set] of catSets.entries()){
+        if (set.has(nameKey)) hits.push(catKey);
+      }
+      return hits;
+    }
+    function fromKeyToLabel(k) {
+      const idx = CATEGORY_LABELS.findIndex(l => toKey(l) === k);
+      return idx >= 0 ? CATEGORY_LABELS[idx] : k;
+    }
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    /* ===== CẢNH BÁO TRÙNG THEO "TÊN + LỚP" ===== */
+    function computeDuplicatesByNameClass() {
+      const compToCats = new Map();      // Map<name||lop, Set<catKey>>
+      const compToDisplay = new Map();   // Map<name||lop, {name, lop}>
+
+      CATEGORY_LABELS.forEach(label => {
+        const catKey = toKey(label);
+        const areaEl = document.getElementById(catKey);
+        if (!areaEl) return;
+
+        const names = splitLines(areaEl.value);
+        names.forEach(n => {
+          const { name, lop } = parseNameClass(n);
+          const nameKey = toKey(name);
+          const lopKey  = toKey(lop);
+          if (!nameKey || !lopKey) return; // chỉ cảnh báo khi có cả tên & lớp
+
+          const compKey = nameKey + '||' + lopKey;
+          if (!compToCats.has(compKey)) compToCats.set(compKey, new Set());
+          compToCats.get(compKey).add(catKey);
+
+          if (!compToDisplay.has(compKey)) compToDisplay.set(compKey, { name, lop });
+        });
+      });
+
+      const dups = [];
+      compToCats.forEach((cats, compKey) => {
+        if (cats.size > 1) {
+          const disp = compToDisplay.get(compKey) || { name: compKey, lop: '' };
+          dups.push({
+            display: `${disp.name} — Lớp: ${disp.lop}`,
+            cats: Array.from(cats).map(fromKeyToLabel)
+          });
+        }
+      });
+      dups.sort((a,b)=> a.display.localeCompare(b.display,'vi'));
+      return dups;
+    }
+    function renderDuplicates(dups) {
+      if (!dups || dups.length === 0) {
+        dupePanel.style.display = 'none';
+        dupeBody.innerHTML = '';
+        dupeSummary.textContent = '';
+        return;
+      }
+      dupePanel.style.display = 'block';
+      dupeSummary.innerHTML = `<span class="badge">Số tên trùng: ${dups.length}</span>`;
+      dupeBody.innerHTML = dups.map(d => `
+        <li><b>${escapeHtml(d.display)}</b> → ${d.cats.map(escapeHtml).join(' | ')}</li>
+      `).join('');
+    }
+
+    /* ===== Bảng kết quả ===== */
+    function getVisibleRows() { return filterIssuesEl.checked ? lastRows.filter(r => r.change || r.absent) : lastRows; }
+    function renderTable() {
+      const rows = getVisibleRows();
+      resultBody.innerHTML = rows.map(r => `
+        <tr>
+          <td>${r.stt}</td>
+          <td>${escapeHtml(r.name)}</td>
+          <td>${escapeHtml(r.lop)}</td>
+          <td>${escapeHtml(r.present)}</td>
+          <td>${escapeHtml(r.change)}</td>
+          <td>${escapeHtml(r.absent)}</td>
+        </tr>
+      `).join('');
+    }
+
+    /* ===== Tổng hợp chi tiết (kèm Lớp) ===== */
+    function renderIssueSummaryDetailed(changedRows, absentRows) {
+      const chg = changedRows || [];
+      const abs = absentRows || [];
+
+      chgCountEl.textContent = chg.length;
+      absCountEl.textContent = abs.length;
+
+      chgListEl.innerHTML = chg.map(r => {
+        const expected = r.expected?.trim() ? r.expected : 'Không có lịch mẫu';
+        const actual   = r.actual?.trim() ? r.actual : '—';
+        const lopStr   = r.lop ? ` — <span class="badge">Lớp</span>: ${escapeHtml(r.lop)}` : '';
+        return `<li><b>${escapeHtml(r.name)}</b>${lopStr} — <span class="badge">Mong đợi</span>: ${escapeHtml(expected)} → <span class="badge">Thực tế</span>: ${escapeHtml(actual)}</li>`;
+      }).join('');
+
+      absListEl.innerHTML = abs.map(r => {
+        const expected = r.expected?.trim() ? r.expected : 'Không có';
+        const lopStr   = r.lop ? ` — <span class="badge">Lớp</span>: ${escapeHtml(r.lop)}` : '';
+        return `<li><b>${escapeHtml(r.name)}</b>${lopStr} — <span class="badge">Mong đợi</span>: ${escapeHtml(expected)}</li>`;
+      }).join('');
+
+      issuePanel.style.display = (chg.length || abs.length) ? 'block' : 'none';
+
+      // Copy
+      copyChgBtn.onclick = () => {
+        const text = chg.map(r => {
+          const expected = r.expected?.trim() ? r.expected : 'Không có lịch mẫu';
+          const actual   = r.actual?.trim() ? r.actual : '—';
+          const lopStr   = r.lop ? ` — Lớp: ${r.lop}` : '';
+          return `${r.name}${lopStr} — Mong đợi: ${expected} → Thực tế: ${actual}`;
+        }).join('\n');
+        copyToClipboard(text);
+      };
+      copyAbsBtn.onclick = () => {
+        const text = abs.map(r => {
+          const expected = r.expected?.trim() ? r.expected : 'Không có';
+          const lopStr   = r.lop ? ` — Lớp: ${r.lop}` : '';
+          return `${r.name}${lopStr} — Mong đợi: ${expected}`;
+        }).join('\n');
+        copyToClipboard(text);
+      };
+
+      exportChgBtn.onclick = () => exportChangedExcel();
+      exportAbsBtn.onclick = () => exportAbsentExcel();
+    }
+
+    function copyToClipboard(text) {
+      if (!text) { alert('Danh sách đang trống.'); return; }
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => alert('Đã copy vào clipboard!'));
+      else {
+        const ta = document.createElement('textarea');
+        ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+        alert('Đã copy vào clipboard!');
+      }
+    }
+
+    /* ===== So sánh & render ===== */
+    function compareNow() {
+      const { rows } = parseSample(sampleEl.value);
+      const thu = parseInt(thuSelect.value,10);
+      const col = 't' + thu;
+      const { catSets } = buildCategorySets();
+
+      if (!rows.length) { alert('Vui lòng dán dữ liệu vào Phần 1 (danh sách mẫu).'); return; }
+
+      const duplicates = computeDuplicatesByNameClass(); // trùng theo Tên + Lớp
+      renderDuplicates(duplicates);
+
+      const results = [];
+      let countPresent = 0, countChange = 0, countAbsent = 0;
+
+      lastChangedRows = [];
+      lastAbsentRows = [];
+
+      rows.forEach((r, idx) => {
+        const nameRaw = r['_nameOnly'] ?? r['name'] ?? '';
+        const lopRaw  = r['_class'] || '';
+        const nameKey = toKey(nameRaw);
+
+        const expectedRaw = (r[col] ?? '').trim();
+        const expectedKey = canonKey(toKey(expectedRaw)); // chuẩn alias
+
+        const actualCats = findActualCategories(nameKey, catSets); // mảng key
+        const inAny = actualCats.length > 0;
+
+        let colPresent = '', colChange = '', colAbsent = '';
+        let expLabel = expectedRaw || (expectedKey ? fromKeyToLabel(expectedKey) : '');
+
+        if (inAny) {
+          const isInSpecial = actualCats.some(cat => SPECIAL_PRESENT_ROOMS.includes(cat));
+          if (isInSpecial) {
+            // Trong phòng đặc biệt => luôn tính "Có mặt"
+            colPresent = actualCats.map(fromKeyToLabel).join(' | ');
+            countPresent++;
+          } else if (expectedKey && actualCats.includes(expectedKey) && actualCats.length === 1) {
+            colPresent = expLabel || fromKeyToLabel(expectedKey);
+            countPresent++;
+          } else {
+            const actualLabels = actualCats.map(fromKeyToLabel).join(' | ');
+            colChange = expLabel ? `Mong đợi: ${expLabel} → Thực tế: ${actualLabels}`
+                                 : `Không có lịch mẫu → Thực tế: ${actualLabels}`;
+            countChange++;
+            lastChangedRows.push({
+              stt: idx + 1,
+              name: nameRaw.trim(),
+              lop:  lopRaw,
+              expected: expLabel || '',
+              actual: actualLabels,
+              note: expLabel ? 'Khác mong đợi' : 'Không có lịch mẫu'
+            });
+          }
+        } else {
+          colAbsent = expLabel || 'Không có';
+          countAbsent++;
+          lastAbsentRows.push({
+            stt: idx + 1,
+            name: nameRaw.trim(),
+            lop:  lopRaw,
+            expected: expLabel || 'Không có'
+          });
+        }
+
+        results.push({
+          stt: idx + 1,
+          name: nameRaw,
+          lop:  lopRaw,
+          present: colPresent,
+          change: colChange,
+          absent: colAbsent
+        });
+      });
+
+      lastRows = results;
+      renderTable();
+
+      const total = rows.length;
+      const visible = getVisibleRows().length;
+      const filteredNote = filterIssuesEl.checked ? ` | Đang lọc hiển thị: ${visible}/${total}` : '';
+      countsEl.innerHTML = `
+        <span class="badge">Có mặt: ${countPresent}</span>
+        <span class="badge">Thay đổi: ${countChange}</span>
+        <span class="badge">Vắng mặt: ${countAbsent}</span>
+        <span class="badge">Tổng học sinh: ${total}</span>
+        <span class="muted" style="margin-left:8px;">(Không phân biệt hoa/thường &amp; dấu)</span>
+        <span class="muted" style="margin-left:8px;">${filteredNote}</span>
+      `;
+      preview.style.display = 'block';
+      exportBtn.disabled = false;
+
+      renderIssueSummaryDetailed(lastChangedRows, lastAbsentRows);
+    }
+
+    /* ===== Xuất Excel ===== */
+    function exportExcel() {
+      const rowsToExport = getVisibleRows();
+      if (!rowsToExport?.length) { alert('Không có dữ liệu để xuất.'); return; }
+      const wsData = rowsToExport.map(r => ({
+        'Số thứ tự': r.stt,
+        'Họ và tên': r.name,
+        'Lớp': r.lop || '',
+        'Có mặt': r.present,
+        'Thay đổi': r.change,
+        'Vắng mặt': r.absent
+      }));
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(wsData);
+      autosizeColumns(ws);
+      XLSX.utils.book_append_sheet(wb, ws, 'Đối chiếu');
+      const stamp = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+      XLSX.writeFile(wb, `doi_chieu_theo_ngay_${stamp}.xlsx`);
+    }
+
+    function exportChangedExcel() {
+      if (!lastChangedRows.length) { alert('Không có bản ghi Thay đổi để xuất.'); return; }
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(lastChangedRows.map(r => ({
+        'Số thứ tự': r.stt,
+        'Họ và tên': r.name,
+        'Lớp': r.lop || '',
+        'Mong đợi': r.expected,
+        'Thực tế': r.actual,
+        'Ghi chú': r.note
+      })));
+      autosizeColumns(ws);
+      XLSX.utils.book_append_sheet(wb, ws, 'Thay doi');
+      const stamp = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+      XLSX.writeFile(wb, `ds_thay_doi_${stamp}.xlsx`);
+    }
+
+    function exportAbsentExcel() {
+      if (!lastAbsentRows.length) { alert('Không có bản ghi Vắng mặt để xuất.'); return; }
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(lastAbsentRows.map(r => ({
+        'Số thứ tự': r.stt,
+        'Họ và tên': r.name,
+        'Lớp': r.lop || '',
+        'Mong đợi': r.expected
+      })));
+      autosizeColumns(ws);
+      XLSX.utils.book_append_sheet(wb, ws, 'Vang mat');
+      const stamp = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+      XLSX.writeFile(wb, `ds_vang_mat_${stamp}.xlsx`);
+    }
+
+    if (exportIssues2SheetsBtn) exportIssues2SheetsBtn.onclick = () => exportIssuesTwoSheets();
+    function exportIssuesTwoSheets() {
+      const hasChg = lastChangedRows?.length;
+      const hasAbs = lastAbsentRows?.length;
+      if (!hasChg && !hasAbs) { alert('Không có dữ liệu Thay đổi/Vắng mặt để xuất.'); return; }
+
+      const wb = XLSX.utils.book_new();
+
+      if (hasChg) {
+        const wsChg = XLSX.utils.json_to_sheet(lastChangedRows.map(r => ({
+          'Số thứ tự': r.stt,
+          'Họ và tên': r.name,
+          'Lớp': r.lop || '',
+          'Mong đợi': r.expected,
+          'Thực tế': r.actual,
+          'Ghi chú': r.note
+        })));
+        autosizeColumns(wsChg);
+        XLSX.utils.book_append_sheet(wb, wsChg, 'Thay doi');
+      }
+      if (hasAbs) {
+        const wsAbs = XLSX.utils.json_to_sheet(lastAbsentRows.map(r => ({
+          'Số thứ tự': r.stt,
+          'Họ và tên': r.name,
+          'Lớp': r.lop || '',
+          'Mong đợi': r.expected
+        })));
+        autosizeColumns(wsAbs);
+        XLSX.utils.book_append_sheet(wb, wsAbs, 'Vang mat');
+      }
+
+      const stamp = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+      XLSX.writeFile(wb, `thaydoi_vangmat_${stamp}.xlsx`);
+    }
+
+    // Auto fit cột
+    function autosizeColumns(ws) {
+      const range = XLSX.utils.decode_range(ws['!ref'] || 'A1:A1');
+      const colCount = range.e.c - range.s.c + 1;
+      const colWidths = new Array(colCount).fill(10);
+      for (let C = range.s.c; C <= range.e.c; ++C) {
+        for (let R = range.s.r; R <= range.e.r; ++R) {
+          const cell = ws[XLSX.utils.encode_cell({r:R, c:C})];
+          if (!cell) continue;
+          const v = String(cell.v ?? '');
+          const idx = C - range.s.c;
+          colWidths[idx] = Math.max(colWidths[idx], Math.min(60, v.length + 2));
+        }
+      }
+      ws['!cols'] = colWidths.map(w => ({ wch: w }));
+    }
+
+    // Events
+    compareBtn.addEventListener('click', compareNow);
+    exportBtn.addEventListener('click', exportExcel);
+    filterIssuesEl.addEventListener('change', () => {
+      renderTable();
+      if (preview.style.display !== 'none') {
+        const total = lastRows.length;
+        const visible = getVisibleRows().length;
+        const extra = filterIssuesEl.checked ? ` | Đang lọc hiển thị: ${visible}/${total}` : '';
+        const mutes = countsEl.querySelectorAll('.muted');
+        if (mutes && mutes.length >= 2) { mutes[1].textContent = extra; }
+      }
+    });
+  })();
+  </script>
+</body>
+</html>
